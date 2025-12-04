@@ -243,7 +243,7 @@ describe('PATCH /api/tracks/:id - Update a track', () => {
             .patch(testEndpoint)
             .send(fullTrackDataPayload);
 
-        expect(response.status).toBe(200);
+        expect(response.status).toBe(204);
     });
 
     it('should update a track with partial payload (payload doesn\'t contain all required fields) and return success code', async () => {
@@ -258,7 +258,7 @@ describe('PATCH /api/tracks/:id - Update a track', () => {
             .patch(testEndpoint)
             .send(partialTrackDataPayload);
 
-        expect(response.status).toBe(200);
+        expect(response.status).toBe(204);
     });
 
     it('should return 404 when attempting to update a track that doesn\'t exist', async () => {
@@ -769,7 +769,7 @@ describe('VALIDATION TESTS', () => {
     it('CREATE ALBUM - title too long', async () => {
         const testEndpoint = '/api/albums';
         const invalidAlbum = {
-            Title: 'This title is definitely way too long to pass validation', // > allowed length
+            Title: 'This title is definitely way too long to pass validation alskdjflaks djflak sdlkka sdlkfj alksdj flakjs dflkajs dflkja sldkfj alksdj flaksj dflkaj sdlkfj aldskjf lakdjf laksjd flaksj dlfkaj sdlkfj alskdjf laskdj', // > allowed length
             ArtistId: 102
         };
     

@@ -171,7 +171,7 @@
                         .then(async response => {
                             // Handle the response based on status codes
                             switch(response.status){
-                                case 200: {
+                                case 204: {
                                     // Handle success
                                     await showModalMessage("Success", `Track '${trackName}' updated successfully`);
                                     window.location.href = "/";
