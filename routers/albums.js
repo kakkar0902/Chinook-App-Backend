@@ -3,40 +3,16 @@ import express from "express";
 export default function albumsRouter(db) {
   const router = express.Router();
 
-  // 1. Get all albums for one artist
-  router.get("/:artistId", (req, res) => {
-    try {
-      const artistId = req.params.artistId;
-
-      const albums = db.prepare(`
-        SELECT AlbumId, Title, ArtistId, ReleaseYear, AlbumArt
-        FROM albums
-        WHERE ArtistId = ?
-        ORDER BY Title
-      `).all(artistId);
-
-      if (albums.length === 0) {
-        return res.status(404).json({ error: "No albums found" });
-      }
-
-      res.status(200).json(albums);
-
-    } catch (err) {
-      console.error("GET /artist/:artistId ERROR:", err);
-      res.status(500).json({ error: "Failed to fetch albums" });
-    }
-  });
-
-  // 2. Get tracks for a specific album
+  // 1. GET /api/albums/:id/tracks (must come first)
   router.get("/:id/tracks", (req, res) => {
     try {
       const id = req.params.id;
 
-      const existingAlbum = db.prepare(`
+      const exists = db.prepare(`
         SELECT AlbumId FROM albums WHERE AlbumId = ?
       `).get(id);
 
-      if (!existingAlbum) {
+      if (!exists) {
         return res.status(404).json({ error: "Album not found" });
       }
 
@@ -55,7 +31,7 @@ export default function albumsRouter(db) {
     }
   });
 
-  // 3. Single album by ID
+  // 2. GET /api/albums/:id (single album)
   router.get("/:id", (req, res) => {
     try {
       const id = req.params.id;
@@ -70,7 +46,7 @@ export default function albumsRouter(db) {
         return res.status(404).json({ error: "Album not found" });
       }
 
-      res.json(album);
+      res.status(200).json(album);
 
     } catch (err) {
       console.error("GET /api/albums/:id ERROR:", err);
@@ -78,33 +54,27 @@ export default function albumsRouter(db) {
     }
   });
 
-  // 4. Create album
+  // 3. POST /api/albums
   router.post("/", (req, res) => {
     try {
       const { Title, ArtistId, ReleaseYear, AlbumArt } = req.body;
 
       if (!Title || Title.trim() === "") {
         return res.status(422).json({
-          validation: {
-            body: { message: "Title is required", keys: ["Title"] }
-          }
+          validation: { body: { message: "Title is required", keys: ["Title"] } }
         });
       }
 
       if (Title.length > 120) {
         return res.status(422).json({
-          validation: {
-            body: { message: "Title must be 120 characters or less", keys: ["Title"] }
-          }
+          validation: { body: { message: "Title must be 120 characters or less", keys: ["Title"] } }
         });
       }
 
-      const stmt = db.prepare(`
+      const result = db.prepare(`
         INSERT INTO albums (Title, ArtistId, ReleaseYear, AlbumArt)
         VALUES (?, ?, ?, ?)
-      `);
-
-      const result = stmt.run(
+      `).run(
         Title.trim(),
         ArtistId || null,
         ReleaseYear || null,
@@ -119,7 +89,7 @@ export default function albumsRouter(db) {
     }
   });
 
-  // 5. Update album
+  // 4. PATCH /api/albums/:id
   router.patch("/:id", (req, res) => {
     try {
       const id = req.params.id;
@@ -131,16 +101,17 @@ export default function albumsRouter(db) {
         return res.status(404).json({ error: "Album not found" });
       }
 
-      const newTitle = Title ?? existing.Title;
-      const newYear = ReleaseYear ?? existing.ReleaseYear;
-      const newArtist = ArtistId ?? existing.ArtistId;
-      const newArt = AlbumArt ?? existing.AlbumArt;
-
       db.prepare(`
         UPDATE albums
         SET Title = ?, ReleaseYear = ?, ArtistId = ?, AlbumArt = ?
         WHERE AlbumId = ?
-      `).run(newTitle, newYear, newArtist, newArt, id);
+      `).run(
+        Title ?? existing.Title,
+        ReleaseYear ?? existing.ReleaseYear,
+        ArtistId ?? existing.ArtistId,
+        AlbumArt ?? existing.AlbumArt,
+        id
+      );
 
       res.status(204).send();
 
@@ -150,7 +121,7 @@ export default function albumsRouter(db) {
     }
   });
 
-  // 6. Delete album
+  // 5. DELETE /api/albums/:id
   router.delete("/:id", (req, res) => {
     try {
       const id = req.params.id;
