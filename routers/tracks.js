@@ -136,37 +136,47 @@ export default function tracksRouter(db) {
 
   // UPDATE a track
   router.patch("/:id", (req, res) => {
-    try {
-      const id = req.params.id;
-      const { Name, AlbumId, MediaTypeId, Milliseconds, Composer } = req.body;
+  try {
+    const id = req.params.id;
+    const { Name, AlbumId, MediaTypeId, Milliseconds, Composer } = req.body;
 
-      const existing = db.prepare(`
-        SELECT * FROM tracks WHERE TrackId = ?
-      `).get(id);
+    const existing = db.prepare(`
+      SELECT * FROM tracks WHERE TrackId = ?
+    `).get(id);
 
-      if (!existing) {
-        return res.status(404).json({ error: "Track not found" });
-      }
-
-      const newName = Name ?? existing.Name;
-      const newAlbum = AlbumId ?? existing.AlbumId;
-      const newMedia = MediaTypeId ?? existing.MediaTypeId;
-      const newMillis = Milliseconds ?? existing.Milliseconds;
-      const newComposer = Composer ?? existing.Composer;
-
-      db.prepare(`
-        UPDATE tracks
-        SET Name = ?, AlbumId = ?, MediaTypeId = ?, Milliseconds = ?, Composer = ?
-        WHERE TrackId = ?
-      `).run(newName, newAlbum, newMedia, newMillis, newComposer, id);
-
-      res.status(200).json({ success: true });
-
-    } catch (err) {
-      console.error("PATCH /api/tracks/:id error:", err);
-      res.status(500).json({ error: "Failed to update track" });
+    if (!existing) {
+      return res.status(404).json({ error: "Track not found" });
     }
-  });
+
+    const updatedName = Name ?? existing.Name;
+    const updatedAlbum = AlbumId ?? existing.AlbumId;
+    const updatedMedia = MediaTypeId ?? existing.MediaTypeId;
+    const updatedMillis = Milliseconds ?? existing.Milliseconds;
+    const updatedComposer = Composer ?? existing.Composer;
+
+    db.prepare(`
+      UPDATE tracks
+      SET Name = ?, AlbumId = ?, MediaTypeId = ?, Milliseconds = ?, Composer = ?
+      WHERE TrackId = ?
+    `).run(
+      updatedName,
+      updatedAlbum,
+      updatedMedia,
+      updatedMillis,
+      updatedComposer,
+      id
+    );
+
+    res.status(204).send();
+
+  } catch (err) {
+    console.error("PATCH /api/tracks/:id error:", err);
+    res.status(500).json({ error: "Failed to update track" });
+  }
+});
+
+
+
 
   // DELETE a track
   router.delete("/:id", (req, res) => {
