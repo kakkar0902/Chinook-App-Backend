@@ -3,11 +3,11 @@ import express from "express";
 export default function tracksRouter(db) {
   const router = express.Router();
 
-  // 1. GET all tracks
+  // GET all tracks
   router.get("/", (req, res) => {
     try {
       const tracks = db.prepare(`
-        SELECT TrackId, Name, AlbumId, Composer, Milliseconds
+        SELECT TrackId, Name, AlbumId, MediaTypeId, Composer, Milliseconds
         FROM tracks
         ORDER BY Name
       `).all();
@@ -19,32 +19,21 @@ export default function tracksRouter(db) {
     }
   });
 
-
-  // 2. GET media types (REQUIRED by Create Track)
-  router.get("/mediatypes", (req, res) => {
-    try {
-      const rows = db.prepare(`
-        SELECT MediaTypeId, Name
-        FROM media_types
-        ORDER BY Name
-      `).all();
-
-      res.json(rows);
-    } catch (err) {
-      console.error("GET /api/tracks/mediatypes error:", err);
-      res.status(500).json({ error: "Failed to fetch media types" });
-    }
-  });
-
-
-
-  // 4. GET tracks for a specific album
+  // GET tracks for a specific album
   router.get("/album/:albumId", (req, res) => {
     try {
       const albumId = req.params.albumId;
 
+      const albumExists = db.prepare(`
+        SELECT AlbumId FROM albums WHERE AlbumId = ?
+      `).get(albumId);
+
+      if (!albumExists) {
+        return res.status(404).json({ error: "Album not found" });
+      }
+
       const rows = db.prepare(`
-        SELECT TrackId, Name, Composer, Milliseconds
+        SELECT TrackId, Name, MediaTypeId, Composer, Milliseconds
         FROM tracks
         WHERE AlbumId = ?
         ORDER BY Name
@@ -57,14 +46,13 @@ export default function tracksRouter(db) {
     }
   });
 
-
-  // 5. GET one track
+  // GET single track by ID
   router.get("/:id", (req, res) => {
     try {
       const id = req.params.id;
 
       const track = db.prepare(`
-        SELECT TrackId, Name, AlbumId, Composer, Milliseconds
+        SELECT TrackId, Name, AlbumId, MediaTypeId, Composer, Milliseconds
         FROM tracks
         WHERE TrackId = ?
       `).get(id);
@@ -80,49 +68,124 @@ export default function tracksRouter(db) {
     }
   });
 
-
-  // 6. CREATE a new track (REQUIRED)
+  // CREATE a new track
   router.post("/", (req, res) => {
     try {
-      const {
-        Name,
-        AlbumId,
-        MediaTypeId,
-        GenreId,
-        Composer,
-        Milliseconds,
-        Bytes,
-        UnitPrice
-      } = req.body;
+      const { Name, AlbumId, MediaTypeId, Milliseconds, Composer } = req.body;
 
       if (!Name || Name.trim() === "") {
         return res.status(422).json({
-          validation: { message: "Track name is required", keys: ["Name"] }
+          validation: {
+            body: { message: "Track name is required", keys: ["Name"] }
+          }
+        });
+      }
+
+      if (Name.length > 200) {
+        return res.status(422).json({
+          validation: {
+            body: { message: "Name must be 200 characters or less", keys: ["Name"] }
+          }
+        });
+      }
+
+      if (!AlbumId) {
+        return res.status(422).json({
+          validation: {
+            body: { message: "AlbumId is required", keys: ["AlbumId"] }
+          }
+        });
+      }
+
+      if (!MediaTypeId) {
+        return res.status(422).json({
+          validation: {
+            body: { message: "MediaTypeId is required", keys: ["MediaTypeId"] }
+          }
+        });
+      }
+
+      if (!Milliseconds) {
+        return res.status(422).json({
+          validation: {
+            body: { message: "Milliseconds is required", keys: ["Milliseconds"] }
+          }
         });
       }
 
       const stmt = db.prepare(`
-        INSERT INTO tracks
-        (Name, AlbumId, MediaTypeId, GenreId, Composer, Milliseconds, Bytes, UnitPrice)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO tracks (Name, AlbumId, MediaTypeId, Milliseconds, Composer)
+        VALUES (?, ?, ?, ?, ?)
       `);
 
       const result = stmt.run(
         Name.trim(),
-        AlbumId || null,
-        MediaTypeId || null,
-        GenreId || null,
-        Composer || null,
-        Milliseconds || null,
-        Bytes || null,
-        UnitPrice || 0.99
+        AlbumId,
+        MediaTypeId,
+        Milliseconds,
+        Composer || null
       );
 
-      res.status(201).json({ TrackId: result.lastInsertRowid });
+      res.status(201).json({ lastInsertRowid: result.lastInsertRowid });
 
     } catch (err) {
       console.error("POST /api/tracks error:", err);
       res.status(500).json({ error: "Failed to create track" });
+    }
+  });
+
+  // UPDATE a track
+  router.patch("/:id", (req, res) => {
+    try {
+      const id = req.params.id;
+      const { Name, AlbumId, MediaTypeId, Milliseconds, Composer } = req.body;
+
+      const existing = db.prepare(`
+        SELECT * FROM tracks WHERE TrackId = ?
+      `).get(id);
+
+      if (!existing) {
+        return res.status(404).json({ error: "Track not found" });
+      }
+
+      const newName = Name ?? existing.Name;
+      const newAlbum = AlbumId ?? existing.AlbumId;
+      const newMedia = MediaTypeId ?? existing.MediaTypeId;
+      const newMillis = Milliseconds ?? existing.Milliseconds;
+      const newComposer = Composer ?? existing.Composer;
+
+      db.prepare(`
+        UPDATE tracks
+        SET Name = ?, AlbumId = ?, MediaTypeId = ?, Milliseconds = ?, Composer = ?
+        WHERE TrackId = ?
+      `).run(newName, newAlbum, newMedia, newMillis, newComposer, id);
+
+      res.status(200).json({ success: true });
+
+    } catch (err) {
+      console.error("PATCH /api/tracks/:id error:", err);
+      res.status(500).json({ error: "Failed to update track" });
+    }
+  });
+
+  // DELETE a track
+  router.delete("/:id", (req, res) => {
+    try {
+      const id = req.params.id;
+
+      const result = db.prepare(`
+        DELETE FROM tracks WHERE TrackId = ?
+      `).run(id);
+
+      if (result.changes === 0) {
+        return res.status(404).json({ error: "Track not found" });
+      }
+
+      res.status(204).send();
+
+    } catch (err) {
+      console.error("DELETE /api/tracks/:id error:", err);
+      res.status(500).json({ error: "Failed to delete track" });
     }
   });
 
