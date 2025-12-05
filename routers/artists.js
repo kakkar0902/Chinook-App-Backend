@@ -3,7 +3,7 @@ import express from "express";
 export default function artistsRouter(db) {
   const router = express.Router();
   
-  // GET ALL ARTISTS + SEARCH BY ?search=
+  // GET ALL ARTISTS + SEARCH BY ?search
 
   router.get("/", (req, res) => {
     try {
@@ -35,7 +35,7 @@ export default function artistsRouter(db) {
   });
 
   
-  // GET SINGLE ARTIST BY ID (IMPORTANT: must be above search)
+  // GET SINGLE ARTIST BY ID
 
   router.get("/:id", (req, res) => {
     try {
@@ -59,24 +59,35 @@ export default function artistsRouter(db) {
 
 
 // Get albums for an artist
-  router.get("/:artistId/albums", (req, res) => {
+  router.get("/:id/albums", (req, res) => {
   try {
-    const artistId = req.params.artistId;
+    const id = req.params.id;
 
+    // Check if artist exists
+    const artist = db.prepare(`
+      SELECT ArtistId FROM artists WHERE ArtistId = ?
+    `).get(id);
+
+    if (!artist) {
+      return res.status(404).json({ error: "Artist not found" });
+    }
+
+    // Fetch albums for the artist
     const albums = db.prepare(`
       SELECT AlbumId, Title, ArtistId, ReleaseYear, AlbumArt
       FROM albums
       WHERE ArtistId = ?
       ORDER BY Title
-    `).all(artistId);
+    `).all(id);
 
     res.status(200).json(albums);
 
   } catch (err) {
-    console.error("GET /api/artists/:artistId/albums ERROR:", err);
+    console.error("GET /api/artists/:id/albums ERROR:", err);
     res.status(500).json({ error: "Failed to fetch albums" });
   }
 });
+
 
   
   // CREATE ARTIST (POST)
