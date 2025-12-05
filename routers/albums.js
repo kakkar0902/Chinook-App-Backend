@@ -3,12 +3,42 @@ import express from "express";
 export default function albumsRouter(db) {
   const router = express.Router();
 
+  // 1. Get all albums for one artist
+  router.get("/:artistId", (req, res) => {
+    try {
+      const artistId = req.params.artistId;
 
-  // 2. MUST COME BEFORE /:id
-  // Get tracks for a specific album
+      const albums = db.prepare(`
+        SELECT AlbumId, Title, ArtistId, ReleaseYear, AlbumArt
+        FROM albums
+        WHERE ArtistId = ?
+        ORDER BY Title
+      `).all(artistId);
+
+      if (albums.length === 0) {
+        return res.status(404).json({ error: "No albums found" });
+      }
+
+      res.status(200).json(albums);
+
+    } catch (err) {
+      console.error("GET /artist/:artistId ERROR:", err);
+      res.status(500).json({ error: "Failed to fetch albums" });
+    }
+  });
+
+  // 2. Get tracks for a specific album
   router.get("/:id/tracks", (req, res) => {
     try {
       const id = req.params.id;
+
+      const existingAlbum = db.prepare(`
+        SELECT AlbumId FROM albums WHERE AlbumId = ?
+      `).get(id);
+
+      if (!existingAlbum) {
+        return res.status(404).json({ error: "Album not found" });
+      }
 
       const tracks = db.prepare(`
         SELECT TrackId, Name, Composer, Milliseconds, Bytes, UnitPrice
@@ -17,11 +47,7 @@ export default function albumsRouter(db) {
         ORDER BY Name
       `).all(id);
 
-      // if (tracks.length === 0) {
-      //   return res.status(404).json({ error: "No tracks found for this album" });
-      // }
-
-      res.json(tracks);
+      res.status(200).json(tracks);
 
     } catch (err) {
       console.error("GET /api/albums/:id/tracks ERROR:", err);
@@ -40,9 +66,9 @@ export default function albumsRouter(db) {
         WHERE AlbumId = ?
       `).get(id);
 
-      // if (!album) {
-      //   return res.status(404).json({ error: "Album not found" });
-      // }
+      if (!album) {
+        return res.status(404).json({ error: "Album not found" });
+      }
 
       res.json(album);
 
@@ -61,6 +87,14 @@ export default function albumsRouter(db) {
         return res.status(422).json({
           validation: {
             body: { message: "Title is required", keys: ["Title"] }
+          }
+        });
+      }
+
+      if (Title.length > 120) {
+        return res.status(422).json({
+          validation: {
+            body: { message: "Title must be 120 characters or less", keys: ["Title"] }
           }
         });
       }
