@@ -1,0 +1,27 @@
+{
+  "dependencies": {
+    "better-sqlite3": "^12.4.6",
+    "express": "^5.1.0",
+    "multer": "^2.0.2"
+  },
+  "name": "finalassignment-phase2-kakkar0902",
+  "version": "1.0.0",
+  "description": "<img width=\"150px\" src=\"https://w0244079.github.io/nscc/nscc-jpeg.jpg\" >",
+  "main": "app.js",
+  "devDependencies": {},
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NSCC-ITC-Fall2025-INET5010-700-MCa/finalassignment-phase2-kakkar0902.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/NSCC-ITC-Fall2025-INET5010-700-MCa/finalassignment-phase2-kakkar0902/issues"
+  },
+  "homepage": "https://github.com/NSCC-ITC-Fall2025-INET5010-700-MCa/finalassignment-phase2-kakkar0902#readme"
+}
