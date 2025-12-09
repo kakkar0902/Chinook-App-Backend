@@ -2,7 +2,7 @@
 
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { resolve, dirname } from 'path';
+import { resolve, dirname, join } from 'path';
 import request from 'supertest';
 import { beforeAll, afterAll, describe, it, expect } from '@jest/globals';
 
@@ -34,13 +34,13 @@ async function modifyApp() {
   originalAppContent = fs.readFileSync(appPath, 'utf8');
 
   // 1. Find the line containing `express()` and prepend `export` if it starts with `const` or `let`, and doesn't already start with `export`
-  const modifiedAppContent1 = originalAppContent.replace(
+  const modifiedAppContent = originalAppContent.replace(
     /^(?!export\s+)(const|let\s+.*express\(\);)/gm, // Matches lines starting with `const` or `let` and containing `express()`, but not already exported
     'export $1' // Prepend `export` to the matched line
   );
 
   // 2. Comment out the entire block where `app.listen` is called
-  const modifiedAppContent2 = modifiedAppContent1.replace(
+  const finalModifiedAppContent = modifiedAppContent.replace(
     /app\.listen\(([^()]*(?:\((?:[^()]|\([^()]*\))*\)[^()]*)*)\)/gm, // Match app.listen, including the curly brace and all lines inside it
     (match) => {
       // Comment out the entire block
@@ -48,13 +48,11 @@ async function modifyApp() {
     }
   );
 
-  // 3. Use the fresh backup copy of the database as it is likely all of the data will be there
-  const finalModifiedAppContent = modifiedAppContent2.replace('/chinook.sqlite', '/chinook-backup-copy.sqlite');
-
-  // console.log(finalModifiedAppContent);
-
   // Write the modified content back to app.js (overwriting the original temporarily)
   fs.writeFileSync(appPath, finalModifiedAppContent, 'utf8');
+
+  // find the reference to chinook db file and update with test db that accompanies test script
+  replaceChinookDbString(process.cwd());
 
   // Now, import app dynamically after modifications
   const { app } = await import(appPath);
@@ -62,6 +60,30 @@ async function modifyApp() {
   global.app = app.listen(PORT, () => {
     console.log(`Test server running on port ${PORT}`)
   });
+}
+
+function replaceChinookDbString(dir) {
+    const excludeDirs = ['.github', '.vscode', 'node_modules'];
+    const files = fs.readdirSync(dir);
+
+    files.forEach(file => {
+        const fullPath = join(dir, file);
+        const stat = fs.statSync(fullPath);
+
+        if (stat.isDirectory()) {
+            if (!excludeDirs.includes(file)) {
+                replaceChinookDbString(fullPath); // Recurse into subdirectory
+            }
+        } else if (file.endsWith('.js')) {
+            let content = fs.readFileSync(fullPath, 'utf8');
+            if (content.includes('./database/chinook.sqlite')) {
+                console.log(`Found reference to chinook.sqlite file in: ${fullPath}`)
+                const newContent = content.replace('./database/chinook.sqlite', './.github/workflows/chinook-test.sqlite');
+                fs.writeFileSync(fullPath, newContent, 'utf8');
+                console.log(`Updated: ${fullPath} with path to test database`);
+            }
+        }
+    });
 }
 
 beforeAll(async () => {
@@ -85,19 +107,32 @@ afterAll((done) => {
 //GET ALBUM TRACKS
 describe('GET /api/albums/:id/tracks - Retrieve all tracks for an album', () => {
     const endpoint = '/api/albums/..albumId../tracks';
-    const albumId = 207;
+    const albumWithTracksId = 207;
+    const albumWithoutTracksId = 348;
 
     beforeAll(async () => {
         // determine if the test endpoint exists yet...
-        const testEndpoint = endpoint.replace('..albumId..', albumId);
+        const testEndpoint = endpoint.replace('..albumId..', albumWithTracksId);
         const response = await request(app).get(testEndpoint);
         if (response.status === 404) {
             throw new Error('Endpoint not yet implemented');
         }
     });
+
+    it('should return the correct status code for existing album with tracks', async () => {
+        const testEndpoint = endpoint.replace('..albumId..', albumWithTracksId);
+        let response = await request(app).get(testEndpoint);
+        expect(response.status).toBe(200);
+    });
+
+    it('should return the correct status code for existing album with no tracks', async () => {
+        const testEndpoint = endpoint.replace('..albumId..', albumWithoutTracksId);
+        let response = await request(app).get(testEndpoint);
+        expect(response.status).toBe(200);
+    });
     
-    it('should return an array of tracks from the database', async () => {
-        const testEndpoint = endpoint.replace('..albumId..', albumId);
+    it('should return an array of tracks from the database for existing album with tracks', async () => {
+        const testEndpoint = endpoint.replace('..albumId..', albumWithTracksId);
 
         let response = await request(app).get(testEndpoint);
 
@@ -112,7 +147,15 @@ describe('GET /api/albums/:id/tracks - Retrieve all tracks for an album', () => 
         });
     });
 
-    it('should return 404 when album id does not exist in db', async () => {
+    it('should return an empty array from the database for existing album without tracks', async () => {
+        const testEndpoint = endpoint.replace('..albumId..', albumWithoutTracksId);
+        let response = await request(app).get(testEndpoint);
+       
+        expect(Array.isArray(response.body)).toBe(true); 
+        expect(response.body.length).toBe(0);
+    });
+
+    it('should return appropriate response code when album id does not exist in db', async () => {
         const nonExistentAlbumId = 9999;
         const testEndpoint = endpoint.replace('..albumId..', nonExistentAlbumId);
         let response = await request(app).get(testEndpoint);
@@ -146,7 +189,7 @@ describe('GET /api/tracks/:id - Retrieve a track by id', () => {
         expect(response.body.MediaTypeId).not.toBeUndefined()
     });
 
-    it('should return 404 when a track is not found', async () => {
+    it('should return appropriate response code when a track is not found', async () => {
         const nonExistentTrackId = 9999;
         const testEndpoint = endpoint.replace('..id..', nonExistentTrackId);
         let response = await request(app).get(testEndpoint);
@@ -176,7 +219,7 @@ describe('DELETE /api/tracks/:id - Delete a track by id', () => {
         expect(response.status).toBe(204);
     });
 
-    it('should return 404 when attempting to delete a track that doesn\'t exist', async () => {
+    it('should return appropriate response code when attempting to delete a track that doesn\'t exist', async () => {
         const nonExistentTrackId = 9999;
         const testEndpoint = endpoint.replace('..id..', nonExistentTrackId);
         let response = await request(app).delete(testEndpoint);
@@ -261,7 +304,7 @@ describe('PATCH /api/tracks/:id - Update a track', () => {
         expect(response.status).toBe(204);
     });
 
-    it('should return 404 when attempting to update a track that doesn\'t exist', async () => {
+    it('should return appropriate response code when attempting to update a track that doesn\'t exist', async () => {
         const nonExistentTrackId = 9999;
         const testEndpoint = endpoint.replace('..id..', nonExistentTrackId);
 
@@ -283,26 +326,34 @@ describe('PATCH /api/tracks/:id - Update a track', () => {
 
 //GET ARTIST ALBUMS
 describe('GET /api/artists/:id/albums - Retrieve all albums for an artist', () => {
-    const artistId = 90 ; //Iron Maiden
+    const artistWithAlbumsId = 90 ; //Iron Maiden
+    const artistWithoutAlbumsId = 192; //DJ Dolores & Orchestra Santa Massa
+    
     const endpoint = `/api/artists/..artistId../albums`;
     
     beforeAll(async () => {
         // determine if the test endpoint exists yet...
-        const testEndpoint = endpoint.replace('..artistId..', artistId);
+        const testEndpoint = endpoint.replace('..artistId..', artistWithAlbumsId);
         const response = await request(app).get(testEndpoint);
         if(response.status === 404){
             throw new Error('Endpoint not yet implemented');
         }
     });
 
-    it('should return the correct status code for existing artist', async () => {
-        const testEndpoint = endpoint.replace('..artistId..', artistId);
+    it('should return the correct status code for existing artist with albums', async () => {
+        const testEndpoint = endpoint.replace('..artistId..', artistWithAlbumsId);
+        let response = await request(app).get(testEndpoint);
+        expect(response.status).toBe(200);
+    });
+
+    it('should return the correct status code for existing artist with no albums', async () => {
+        const testEndpoint = endpoint.replace('..artistId..', artistWithoutAlbumsId);
         let response = await request(app).get(testEndpoint);
         expect(response.status).toBe(200);
     });
     
-    it('should return an array of albums from the database for existing artist', async () => {
-        const testEndpoint = endpoint.replace('..artistId..', artistId);
+    it('should return an array of albums from the database for existing artist with albums', async () => {
+        const testEndpoint = endpoint.replace('..artistId..', artistWithAlbumsId);
         let response = await request(app).get(testEndpoint);
        
         expect(Array.isArray(response.body)).toBe(true); 
@@ -317,7 +368,15 @@ describe('GET /api/artists/:id/albums - Retrieve all albums for an artist', () =
         });
     });
 
-    it('should return 404 when a specified artist id does not exist', async () => {
+    it('should return an empty array from the database for existing artist without albums', async () => {
+        const testEndpoint = endpoint.replace('..artistId..', artistWithoutAlbumsId);
+        let response = await request(app).get(testEndpoint);
+       
+        expect(Array.isArray(response.body)).toBe(true); 
+        expect(response.body.length).toBe(0);
+    });
+
+    it('should return appropriate response code when a specified artist id does not exist', async () => {
         const nonExistentArtistId = 9999; // Assuming this ID does not exist in the database
         const testEndpoint = endpoint.replace('..artistId..', nonExistentArtistId);
         let response = await request(app).get(testEndpoint);
@@ -350,7 +409,7 @@ describe('GET /api/albums/:id - Retrieve an album by id', () => {
         expect(response.body.ReleaseYear).not.toBeUndefined()
     });
 
-    it('should return 404 when a specified album record does not exist', async () => {
+    it('should return appropriate response code when a specified album record does not exist', async () => {
         const albumId = 9999; // Assuming this ID does not exist in the database
         const testEndpoint = endpoint.replace('..albumId..', albumId);
         let response = await request(app).get(testEndpoint);
@@ -381,7 +440,7 @@ describe('DELETE /api/albums/:id - Delete an album by id', () => {
         expect(response.status).toBe(204);
     });
 
-    it('should return 404 when attempting to delete an album that doesn\'t exist', async () => {
+    it('should return appropriate response code when attempting to delete an album that doesn\'t exist', async () => {
         const nonExistentAlbumId = 9999;
         const testEndpoint = endpoint.replace('..albumId..', nonExistentAlbumId);
         let response = await request(app).delete(testEndpoint);
@@ -459,7 +518,7 @@ describe('PATCH /api/albums/:id - Update an album', () => {
         expect(response.status).toBe(204);
     });
 
-    it('should return 404 when attempting to update an album that doesn\'t exist', async () => {
+    it('should return appropriate response code when attempting to update an album that doesn\'t exist', async () => {
         const nonExistentAlbumId = 9999;
         const testEndpoint = endpoint.replace('..albumId..', nonExistentAlbumId);
         const fullAlbumDataPayload = {
@@ -546,7 +605,7 @@ describe('GET /api/artists/:id - Retrieve an artist by id', () => {
         expect(response.body.Name).not.toBeUndefined()
     });
 
-    it('should return 404 when an artist is not found', async () => {
+    it('should return appropriate response code when an artist is not found', async () => {
         const artistId = 9999; // Assuming this ID does not exist in the database
         let response = await request(app).get(`/api/artists/${artistId}`);
         expect(response.status).toBe(404);
@@ -575,7 +634,7 @@ describe('DELETE /api/artists/:id - Delete an artist by id', () => {
         expect(response.status).toBe(204);
     });
 
-    it('should return 404 when attempting to delete an artist that doesn\'t exist', async () => {
+    it('should return appropriate response code when attempting to delete an artist that doesn\'t exist', async () => {
         const nonExistentArtistId = 9999;
         const testEndpoint = endpoint.replace('..artistId..', nonExistentArtistId);
         let response = await request(app).delete(testEndpoint);
@@ -627,7 +686,7 @@ describe('PATCH /api/artists/:id - Update an artist', () => {
         expect(response.status).toBe(204);
     });
 
-    it('should return 404 when attempting to update an artist that doesn\'t exist', async () => {
+    it('should return appropriate response code when attempting to update an artist that doesn\'t exist', async () => {
         const nonExistentArtistId = 9999;
         const testEndpoint = endpoint.replace('..artistId..', nonExistentArtistId);
         const updatePayload = {
